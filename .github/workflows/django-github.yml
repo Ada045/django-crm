@@ -1,0 +1,85 @@
+name: Deploy Django CRM
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "To roll back, paste an old image tag from ECR"
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency: django-production
+
+env:
+  IMAGE_TAG: ${{ inputs.image_tag || github.sha }}
+  IMAGE: 926337676555.dkr.ecr.eu-west-2.amazonaws.com/django-crm:${{ inputs.image_tag || github.sha }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        if: ${{ !inputs.image_tag }}
+        run: docker build -t "$IMAGE" .
+
+      - name: Scan image
+        if: ${{ !inputs.image_tag }}
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
+        with:
+          image-ref: ${{ env.IMAGE }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+
+      - name: Log in to AWS
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: eu-west-2
+
+      - name: Log in to ECR
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # An image that is already in ECR is kept as it is
+      - name: Push image
+        id: push
+        if: ${{ !inputs.image_tag }}
+        run: |
+          FOUND=$(aws ecr batch-get-image --repository-name django-crm --image-ids imageTag="$IMAGE_TAG" --query 'length(images)' --output text)
+          if [ "$FOUND" = 0 ]; then
+            echo "new=true" >> "$GITHUB_OUTPUT"
+            docker push "$IMAGE"
+          fi
+
+      - name: Deploy to server
+        id: deploy
+        timeout-minutes: 15
+        run: |
+          SERVER=$(aws ec2 describe-instances --filters Name=tag:Name,Values=3app-server-server Name=instance-state-name,Values=running --query 'Reservations[0].Instances[0].InstanceId' --output text)
+          sed -i 's/\r$//' deploy.sh
+          FILES=$(tar -cz deploy.sh docker-compose.yml | base64 -w0)
+          COMMAND=$(aws ssm send-command --instance-ids "$SERVER" --document-name AWS-RunShellScript \
+            --parameters "{\"commands\":[\"cd /home/ubuntu/django-crm && echo $FILES | base64 -d | tar -xz --no-same-owner && bash deploy.sh $IMAGE_TAG\"]}" \
+            --query Command.CommandId --output text)
+
+          STATUS=Pending
+          while [[ "$STATUS" =~ ^(Pending|InProgress|Delayed)$ ]]; do
+            sleep 10
+            STATUS=$(aws ssm get-command-invocation --command-id "$COMMAND" --instance-id "$SERVER" --query Status --output text || echo Pending)
+          done
+
+          aws ssm get-command-invocation --command-id "$COMMAND" --instance-id "$SERVER" --query '[StandardOutputContent,StandardErrorContent]' --output text || true
+          [ "$STATUS" = Success ]
+
+      - name: Remove failed image from ECR
+        if: always() && steps.push.outputs.new && steps.deploy.outcome != 'success'
+        run: aws ecr batch-delete-image --repository-name django-crm --image-ids imageTag="$IMAGE_TAG"

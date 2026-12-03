@@ -15,7 +15,7 @@ services:
     restart: unless-stopped
 
   crm:
-    image: 926337676555.dkr.ecr.eu-west-2.amazonaws.com/django_crm:1.0
+    image: 926337676555.dkr.ecr.eu-west-2.amazonaws.com/django-crm:${IMAGE_TAG}
     container_name: django-crm
     env_file: 
       - .env
