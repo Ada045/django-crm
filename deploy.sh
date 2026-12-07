@@ -28,17 +28,17 @@ docker compose pull -q
 # Update the database tables. If this fails, the running app is left alone
 docker compose run --rm -T crm python manage.py migrate --noinput
 
-OLD=$(docker ps --filter "name=^django-crm$" --format '{{.Image}}')
+OLD=$(docker ps --filter "name=^django_crm$" --format '{{.Image}}')
 
 if start && healthy; then
   echo "Deployed $IMAGE_TAG"
   cp docker-compose.yml docker-compose.good.yml
-  docker images "$ECR/django-crm" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$ECR/django-crm:$IMAGE_TAG" | xargs -r docker rmi || true
+  docker images "$ECR/django_crm" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$ECR/django_crm:$IMAGE_TAG" | xargs -r docker rmi || true
   exit 0
 fi
 
 echo "Deploy failed. Last logs:"
-docker logs --tail 30 django-crm || true
+docker logs --tail 30 django_crm || true
 
 if [ -n "$OLD" ]; then
   echo "Going back to $OLD"
