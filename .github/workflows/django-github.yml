@@ -19,7 +19,7 @@ concurrency: django-production
 
 env:
   IMAGE_TAG: ${{ inputs.image_tag || github.sha }}
-  IMAGE: 926337676555.dkr.ecr.eu-west-2.amazonaws.com/django-crm:${{ inputs.image_tag || github.sha }}
+  IMAGE: 926337676555.dkr.ecr.eu-west-2.amazonaws.com/django_crm:${{ inputs.image_tag || github.sha }}
 
 jobs:
   deploy:
@@ -54,7 +54,7 @@ jobs:
         id: push
         if: ${{ !inputs.image_tag }}
         run: |
-          FOUND=$(aws ecr batch-get-image --repository-name django-crm --image-ids imageTag="$IMAGE_TAG" --query 'length(images)' --output text)
+          FOUND=$(aws ecr batch-get-image --repository-name django_crm --image-ids imageTag="$IMAGE_TAG" --query 'length(images)' --output text)
           if [ "$FOUND" = 0 ]; then
             echo "new=true" >> "$GITHUB_OUTPUT"
             docker push "$IMAGE"
@@ -82,4 +82,4 @@ jobs:
 
       - name: Remove failed image from ECR
         if: always() && steps.push.outputs.new && steps.deploy.outcome != 'success'
-        run: aws ecr batch-delete-image --repository-name django-crm --image-ids imageTag="$IMAGE_TAG"
+        run: aws ecr batch-delete-image --repository-name django_crm --image-ids imageTag="$IMAGE_TAG"
