@@ -1,3 +1,10 @@
+x-logging: &cloudwatch
+  driver: awslogs
+  options:
+    awslogs-region: eu-west-2
+    awslogs-group: /3app-server/crm
+    tag: "{{.Name}}"
+    mode: non-blocking
 services:
   db:
     image: postgres:16-alpine
@@ -13,6 +20,7 @@ services:
       timeout: 3s
       retries: 10
     restart: unless-stopped
+    logging: *cloudwatch
 
   crm:
     image: 926337676555.dkr.ecr.eu-west-2.amazonaws.com/django_crm:${IMAGE_TAG}
@@ -25,6 +33,7 @@ services:
       db:
         condition: service_healthy
     restart: unless-stopped
+    logging: *cloudwatch
 
 volumes:
   crm_postgres_data:
